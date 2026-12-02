@@ -101,9 +101,8 @@ export async function quitarMiembroMuro(muroId, userId) {
   }
 }
 
-// POST /walls/:id/hide → alterna la visibilidad del muro sin borrar datos
-export async function alternarVisibilidadMuro(muroId) {
-  const respuesta = await fetch(`${API_URL}/walls/${muroId}/hide`, {
+async function cambiarVisibilidadMuro(muroId, accion) {
+  const respuesta = await fetch(`${API_URL}/walls/${muroId}/${accion}`, {
     method: 'POST',
     headers: cabeceras(),
   })
@@ -111,13 +110,32 @@ export async function alternarVisibilidadMuro(muroId) {
 
   if (!respuesta.ok) {
     const error = new Error(
-      datos.error || 'No se pudo cambiar la visibilidad del muro',
+      datos.error ||
+        `No se pudo ${accion === 'hide' ? 'ocultar' : 'mostrar'} el muro`,
+    )
+    error.status = respuesta.status
+    throw error
+  }
+
+  if (!datos.wall || typeof datos.wall.hidden !== 'boolean') {
+    const error = new Error(
+      'La respuesta de la API no incluye el estado actualizado del muro.',
     )
     error.status = respuesta.status
     throw error
   }
 
   return datos.wall
+}
+
+// POST /walls/:id/hide → oculta el muro del feed de sus miembros
+export async function ocultarMuro(muroId) {
+  return cambiarVisibilidadMuro(muroId, 'hide')
+}
+
+// POST /walls/:id/unhide → vuelve a mostrar un muro oculto
+export async function mostrarMuro(muroId) {
+  return cambiarVisibilidadMuro(muroId, 'unhide')
 }
 
 // GET /walls/:id → detalle del muro con members completos.

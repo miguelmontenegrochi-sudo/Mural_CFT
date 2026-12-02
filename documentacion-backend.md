@@ -65,7 +65,13 @@ API lista en https://backend-react-fcsl.onrender.com/api-backend
 | POST | `/comments/:commentId/reactions` | No | Reaccionar a un comentario |
 | DELETE | `/comment-reactions/:id` | No | Quitar una reacción de un comentario |
 | GET | `/users` | No | Listar usuarios |
-| GET | `/users/:id` | No | Usuario con sus posts |
+| GET | `/users/search?q=<texto>` | Sí | Buscar usuarios por nombre, apellido o correo |
+| GET | `/users/me/following` | Sí | Listar mi propia lista de seguidos |
+| POST | `/users/:id/follow` | Sí | Seguir a un usuario |
+| DELETE | `/users/:id/follow` | Sí | Dejar de seguir a un usuario |
+| GET | `/users/:id` | Sí | Perfil propio o de usuarios relacionados por seguimiento |
+| POST | `/walls/:id/hide` | Sí | Ocultar un muro (solo su dueño) |
+| POST | `/walls/:id/unhide` | Sí | Volver a mostrar un muro (solo su dueño) |
 | POST | `/walls/:id/leave` | Sí | Salir de un muro al que te uniste |
 | DELETE | `/walls/:id/members/:userId` | Sí | Quitar un miembro de un muro (solo el dueño) |
 | POST | `/reports` | Sí | Reportar un usuario, publicación o comentario |
@@ -73,6 +79,29 @@ API lista en https://backend-react-fcsl.onrender.com/api-backend
 > **Reacciones y comentarios no piden token** (por ahora). Si quien
 > reacciona/comenta inició sesión, tu frontend envía `"userId": <id del usuario>`
 > en el body. Si no envías `userId`, el registro queda como **anónimo**.
+
+## Ocultar y mostrar muros
+
+Solo el dueño puede cambiar la visibilidad. Ambas peticiones requieren token
+y no reciben body. Responden `200 OK` con `{ "wall": { ... } }` y el campo
+`hidden` actualizado.
+
+### POST `/walls/:id/hide`
+
+Oculta el muro sin borrar sus datos. Deja de aparecer en `joined` y en el feed
+de sus miembros, pero el dueño lo sigue viendo en `owned` con `hidden: true`.
+El código de invitación se conserva, pero unirse con él responde `404` mientras
+el muro permanezca oculto. Los miembros dejan de recibir eventos en vivo
+relacionados con ese muro.
+
+### POST `/walls/:id/unhide`
+
+Vuelve a mostrar un muro oculto. Los miembros vuelven a verlo y a recibir
+eventos en vivo sin tener que reconectar el socket.
+
+**Errores posibles para ambos endpoints:** `400` por ID inválido, `401` si
+falta el token o expiró, `403` si quien solicita no es el dueño, `404` si el
+muro no existe.
 
 ## Salir de un muro
 
@@ -723,9 +752,108 @@ Lista todos los usuarios. **No requiere token.**
 }
 ```
 
+### GET `/users/search?q=<texto>`
+
+Busca usuarios por nombre, apellido, nombre y apellido combinados o correo
+electrónico. **Requiere token.** La búsqueda no distingue mayúsculas y
+excluye al usuario autenticado. El parámetro `q` debe tener al menos 2
+caracteres; se devuelven como máximo 20 resultados. El correo se puede usar
+para buscar, pero nunca se incluye en la respuesta.
+
+**Error `400 Bad Request`:** `{"error": "Ingresa al menos 2 caracteres para buscar"}`
+
+**Respuesta `200 OK`:**
+
+```json
+{
+  "users": [
+    { "id": "6afc57ea...", "name": "Docente", "lastName": "Prueba" }
+  ]
+}
+```
+
+### GET `/users/me/following`
+
+Devuelve únicamente la lista de personas que sigue el usuario autenticado.
+**Requiere token**; no existe una versión pública para consultar a quién sigue
+otro usuario. El backend debe popular `following` seleccionando solo `name` y
+`lastName`, y exponer cada registro como `id`, `name` y `lastName`.
+
+**Respuesta `200 OK`:**
+
+```json
+{
+  "following": [
+    { "id": "6afc57ea...", "name": "Docente", "lastName": "Prueba" }
+  ]
+}
+```
+
+La respuesta no debe incluir correo ni RUT. **Error `401`:** falta el token o
+expiró.
+
+### POST `/users/:id/follow`
+
+Sigue al usuario indicado por `id`. **Requiere token** y no recibe body.
+Agrega la relación al `following` del usuario autenticado y al `followers`
+del usuario seguido, sin duplicados.
+
+**Respuesta `200 OK`:**
+
+```json
+{
+  "following": true,
+  "followersCount": 3
+}
+```
+
+`followersCount` es la cantidad de seguidores del usuario seguido tras la
+operación.
+
+**Errores posibles:**
+
+| Código | Caso | Respuesta |
+| --- | --- | --- |
+| 400 | Intentar seguirse a sí mismo | `{"error": "No puedes seguirte a ti mismo"}` |
+| 400 | ID inválido | |
+| 401 | Falta el token o expiró | |
+| 404 | El usuario no existe | `{"error": "Usuario no encontrado"}` |
+| 409 | Ya lo sigue | `{"error": "Ya sigues a este usuario"}` |
+
+### DELETE `/users/:id/follow`
+
+Deja de seguir al usuario indicado por `id`. **Requiere token.** Quita la
+relación del `following` del usuario autenticado y del `followers` del usuario
+seguido, usando `$pull` en ambos documentos.
+
+**Respuesta `200 OK`:**
+
+```json
+{
+  "following": false,
+  "followersCount": 2
+}
+```
+
+**Errores posibles:**
+
+| Código | Caso | Respuesta |
+| --- | --- | --- |
+| 401 | Falta el token o expiró | |
+| 404 | El usuario no existe | |
+| 409 | No lo sigue | `{"error": "No sigues a este usuario"}` |
+
 ### GET `/users/:id`
 
-Obtiene un usuario con sus posts. **No requiere token.**
+Obtiene el perfil y las publicaciones del usuario indicado por `id`.
+**Requiere token.** El servidor solo autoriza la consulta si el perfil
+solicitado pertenece al usuario autenticado, si el usuario autenticado sigue
+al perfil solicitado o si el perfil solicitado sigue al usuario autenticado.
+En cualquier otro caso responde `403 Forbidden`. El control debe realizarse en
+el backend; la interfaz no puede imponer esta restricción por sí sola.
+Para el propio usuario y para perfiles con una relación de seguimiento
+permitida, incluir `email` y `rut` junto con los demás campos del perfil.
+No incluir estos datos en los endpoints de búsqueda ni de lista de seguidos.
 
 **Respuesta `200 OK`:**
 
@@ -744,6 +872,9 @@ Obtiene un usuario con sus posts. **No requiere token.**
   }
 }
 ```
+
+**Errores posibles:** `401` si falta el token o expiró, `403` si no existe
+relación permitida, `404` si el usuario no existe.
 
 ---
 

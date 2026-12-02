@@ -4,7 +4,8 @@ import {
   abandonarMuro as salirDeMuro,
   crearMuro,
   obtenerMisMuros,
-  alternarVisibilidadMuro,
+  mostrarMuro,
+  ocultarMuro,
   unirseAMuro,
 } from '../services/mural'
 import { textoModerado } from '../services/moderacion'
@@ -77,7 +78,7 @@ function TarjetaMuro({
   return (
     <Link
       to={`/mi-mural/${muro.id}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-cft-durazno hover:shadow-lg"
+      className="group flex flex-col overflow-hidden rounded-3xl border border-neutral-200/80 bg-white shadow-[0_8px_30px_rgba(56,56,56,0.06)] transition-all duration-300 hover:-translate-y-1 hover:border-cft-durazno hover:shadow-[0_18px_40px_rgba(56,56,56,0.12)]"
     >
       {/* cabecera en durazno claro: el naranja queda solo como acento,
           sin el bloque sólido que se veía tosco */}
@@ -402,11 +403,13 @@ function MiMural({ usuario, alExpirarSesion }) {
     setMuroCambiandoVisibilidad(muro.id)
     setErrorVisibilidad('')
     try {
-      await alternarVisibilidadMuro(muro.id)
+      const muroActualizado = muro.hidden
+        ? await mostrarMuro(muro.id)
+        : await ocultarMuro(muro.id)
       setMurosPropios((actuales) =>
         actuales.map((actual) =>
           actual.id === muro.id
-            ? { ...actual, hidden: !actual.hidden }
+            ? { ...actual, ...muroActualizado }
             : actual,
         ),
       )
@@ -535,22 +538,64 @@ function MiMural({ usuario, alExpirarSesion }) {
   const mostrarUnidos = filtroMuros !== 'creados'
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <header className="border-b border-neutral-200 pb-5">
-        <p className="text-sm font-semibold tracking-wide text-cft-naranja uppercase">
-          Espacios privados
-        </p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight text-cft-carbon">
-          Mi Mural
-        </h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          Crea muros para tu clase o únete con el código que te compartan.
-        </p>
+    <div className="mx-auto max-w-5xl space-y-7 pb-8">
+      <header className="relative isolate overflow-hidden rounded-[2rem] border border-cft-durazno/50 bg-gradient-to-br from-[#fff5ef] via-[#ffe8dc] to-[#ffd9c6] px-5 py-7 text-cft-carbon shadow-xl shadow-orange-900/5 sm:px-8 sm:py-9">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 -right-20 h-72 w-72 rounded-full bg-cft-coral/25 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-36 left-[30%] h-64 w-64 rounded-full bg-white/70 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="max-w-xl">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/65 px-3 py-1.5 text-[11px] font-semibold tracking-[0.16em] text-cft-naranja uppercase shadow-sm backdrop-blur-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-cft-coral" />
+              Espacios privados
+            </span>
+            <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
+              Mi Mural<span className="text-cft-naranja">.</span>
+            </h1>
+            <p className="mt-2 max-w-lg text-sm leading-6 text-neutral-600 sm:text-base">
+              Crea espacios para tu clase, comparte ideas y aprende en equipo.
+            </p>
+          </div>
+
+          <div className="flex w-fit items-center gap-3 rounded-2xl border border-white/90 bg-white/75 px-4 py-3.5 shadow-lg shadow-orange-900/5 backdrop-blur-md">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cft-durazno/35 text-cft-naranja">
+              <svg
+                className="h-6 w-6"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.7}
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25"
+                />
+              </svg>
+            </div>
+            <div>
+              <p className="text-2xl leading-none font-bold">
+                {murosPropios.length + murosUnidos.length}
+              </p>
+              <p className="mt-1 text-xs text-neutral-500">
+                {murosPropios.length + murosUnidos.length === 1
+                  ? 'muro en tu espacio'
+                  : 'muros en tu espacio'}
+              </p>
+            </div>
+          </div>
+        </div>
       </header>
 
       {/* pestañas estilo Facebook: "Mis muros" y "Mis publicaciones" */}
       <div
-        className="flex items-center gap-1 rounded-full bg-neutral-100 p-1"
+        className="flex items-center gap-1.5 rounded-2xl border border-neutral-200/80 bg-white p-1.5 shadow-sm"
         role="tablist"
         aria-label="Secciones de Mi Mural"
       >
@@ -564,10 +609,10 @@ function MiMural({ usuario, alExpirarSesion }) {
             role="tab"
             aria-selected={vista === tab.id}
             onClick={() => setVista(tab.id)}
-            className={`flex-1 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+            className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all ${
               vista === tab.id
-                ? 'bg-white text-cft-carbon shadow-sm'
-                : 'text-neutral-500 hover:text-cft-carbon'
+                ? 'bg-gradient-to-r from-cft-naranja to-cft-coral text-white shadow-md shadow-cft-naranja/20'
+                : 'text-neutral-500 hover:bg-orange-50 hover:text-cft-naranja'
             }`}
           >
             {tab.nombre}
@@ -637,13 +682,13 @@ function MiMural({ usuario, alExpirarSesion }) {
 
         {cargando && (
           <div
-            className="grid gap-4 sm:grid-cols-2"
+            className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
             aria-label="Cargando muros"
           >
             {[1, 2, 3, 4].map((item) => (
               <div
                 key={item}
-                className="animate-pulse overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm"
+                className="animate-pulse overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-sm"
               >
                 <div className="h-24 bg-neutral-200" />
                 <div className="space-y-2 p-4">
@@ -658,7 +703,7 @@ function MiMural({ usuario, alExpirarSesion }) {
         {!cargando && error && (
           <div
             role="alert"
-            className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center"
+            className="rounded-3xl border border-red-200 bg-red-50 p-6 text-center shadow-sm"
           >
             <p className="font-medium text-red-700">
               No se pudieron cargar tus muros
@@ -675,10 +720,10 @@ function MiMural({ usuario, alExpirarSesion }) {
         )}
 
         {!cargando && !error && sinMuros && (
-          <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-12 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cft-durazno/20 text-cft-naranja">
+          <div className="rounded-3xl border border-dashed border-neutral-300 bg-white px-6 py-12 text-center shadow-sm">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-50 to-cft-durazno/40 text-cft-naranja">
               <svg
-                className="h-6 w-6"
+                className="h-8 w-8"
                 fill="none"
                 viewBox="0 0 24 24"
                 strokeWidth={1.8}
@@ -692,11 +737,12 @@ function MiMural({ usuario, alExpirarSesion }) {
                 />
               </svg>
             </div>
-            <p className="mt-4 font-semibold text-cft-carbon">
-              Aún no tienes muros
+            <p className="mt-4 text-lg font-bold text-cft-carbon">
+              Tu espacio está esperando
             </p>
-            <p className="mt-1 text-sm text-neutral-500">
-              Crea uno para tu sección o únete con el código de un compañero.
+            <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-neutral-500">
+              Crea un muro para tu sección o únete con el código de un compañero
+              para empezar a compartir.
             </p>
           </div>
         )}
@@ -761,7 +807,7 @@ function MiMural({ usuario, alExpirarSesion }) {
                 </span>
               </h3>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {murosPropios.map((muro) => (
                 <TarjetaMuro
                   key={muro.id}
@@ -800,7 +846,7 @@ function MiMural({ usuario, alExpirarSesion }) {
                 </span>
               </h3>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {murosUnidos.map((muro) => (
                 <TarjetaMuro
                   key={muro.id}
@@ -823,7 +869,7 @@ function MiMural({ usuario, alExpirarSesion }) {
           !sinMuros &&
           ((filtroMuros === 'creados' && murosPropios.length === 0) ||
             (filtroMuros === 'unidos' && murosUnidos.length === 0)) && (
-            <p className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-8 text-center text-sm text-neutral-500">
+            <p className="rounded-3xl border border-dashed border-neutral-300 bg-white px-6 py-8 text-center text-sm text-neutral-500 shadow-sm">
               {filtroMuros === 'creados'
                 ? 'Aún no has creado ningún muro.'
                 : 'Aún no te has unido a ningún muro.'}
