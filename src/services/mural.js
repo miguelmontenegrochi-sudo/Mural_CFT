@@ -64,6 +64,62 @@ export async function unirseAMuro(codigo) {
   return datos.wall
 }
 
+// POST /walls/:id/leave → abandona un muro sin borrar sus publicaciones
+export async function abandonarMuro(muroId) {
+  const respuesta = await fetch(`${API_URL}/walls/${muroId}/leave`, {
+    method: 'POST',
+    headers: cabeceras(),
+  })
+
+  if (!respuesta.ok) {
+    const datos = await respuesta.json().catch(() => ({}))
+    const error = new Error(
+      datos.error || 'No se pudo abandonar el muro',
+    )
+    error.status = respuesta.status
+    throw error
+  }
+}
+
+// DELETE /walls/:id/members/:userId → quita un miembro sin borrar su contenido
+export async function quitarMiembroMuro(muroId, userId) {
+  const respuesta = await fetch(
+    `${API_URL}/walls/${muroId}/members/${userId}`,
+    {
+      method: 'DELETE',
+      headers: cabeceras(),
+    },
+  )
+
+  if (!respuesta.ok) {
+    const datos = await respuesta.json().catch(() => ({}))
+    const error = new Error(
+      datos.error || 'No se pudo quitar al miembro del muro',
+    )
+    error.status = respuesta.status
+    throw error
+  }
+}
+
+// POST /walls/:id/hide → alterna la visibilidad del muro sin borrar datos
+export async function alternarVisibilidadMuro(muroId) {
+  const respuesta = await fetch(`${API_URL}/walls/${muroId}/hide`, {
+    method: 'POST',
+    headers: cabeceras(),
+  })
+  const datos = await respuesta.json()
+
+  if (!respuesta.ok) {
+    const error = new Error(
+      datos.error || 'No se pudo cambiar la visibilidad del muro',
+    )
+    error.status = respuesta.status
+    throw error
+  }
+
+  return datos.wall
+}
+
 // GET /walls/:id → detalle del muro con members completos.
 // errores: 403 si no eres miembro, 404 si no existe
 export async function obtenerMuro(muroId) {

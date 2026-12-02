@@ -63,6 +63,11 @@ export async function quitarReaccion(reaccionId) {
 export async function obtenerReaccionesComentario(comentarioId) {
   const respuesta = await fetch(
     `${API_URL}/comments/${comentarioId}/reactions`,
+    {
+      headers: {
+        Authorization: `Bearer ${localStorage.getItem('token')}`,
+      },
+    },
   )
   const datos = await respuesta.json()
 

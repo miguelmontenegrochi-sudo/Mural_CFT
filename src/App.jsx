@@ -5,6 +5,7 @@ import MiMural from './pages/MiMural'
 import MisCompaneros from './pages/MisCompaneros'
 import Mural from './pages/Mural'
 import Publicaciones from './pages/Publicaciones'
+import { textoModerado } from './services/moderacion'
 import { conectarStream, desconectarStream } from './services/stream'
 
 const logoCft = `${import.meta.env.BASE_URL}logo_cft.svg`
@@ -52,6 +53,10 @@ function App() {
   if (!usuario || !localStorage.getItem('token')) {
     return <Acceso alEntrar={entrar} />
   }
+
+  const nombreUsuario = textoModerado(
+    `${usuario.name || ''} ${usuario.lastName || ''}`.trim(),
+  )
 
   return (
     <HashRouter>
@@ -122,10 +127,12 @@ function App() {
             <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-3 sm:ml-0 sm:gap-3">
               <span className="flex items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-xs font-bold text-white">
-                  {usuario.name?.[0]?.toUpperCase() || 'U'}
+                  {nombreUsuario === 'Usuario censurado'
+                    ? 'C'
+                    : usuario.name?.[0]?.toUpperCase() || 'U'}
                 </span>
                 <span className="hidden max-w-32 truncate text-sm font-medium text-cft-carbon sm:inline">
-                  {usuario.name} {usuario.lastName}
+                  {nombreUsuario}
                 </span>
               </span>
               <button
@@ -174,7 +181,15 @@ function App() {
                 <Mural usuario={usuario} alExpirarSesion={salir} />
               }
             />
-            <Route path="/mis-companeros" element={<MisCompaneros />} />
+            <Route
+              path="/mis-companeros"
+              element={
+                <MisCompaneros
+                  usuario={usuario}
+                  alExpirarSesion={salir}
+                />
+              }
+            />
             <Route
               path="/publicaciones"
               element={<Navigate to="/" replace />}

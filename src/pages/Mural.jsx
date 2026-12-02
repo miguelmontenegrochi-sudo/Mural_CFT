@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { obtenerMuro } from '../services/mural'
+import { textoModerado } from '../services/moderacion'
+import { obtenerMuro, quitarMiembroMuro } from '../services/mural'
 import Publicaciones from './Publicaciones'
 
 // owner y members pueden venir como ids u objetos {id,name}
 function nombreDe(ref) {
-  return ref && typeof ref === 'object' ? ref.name : null
+  return ref && typeof ref === 'object'
+    ? textoModerado(ref.name)
+    : null
 }
 
 // igual pero para el id (para comparar dueño/miembros en ambas formas)
@@ -47,6 +50,8 @@ function Mural({ usuario, alExpirarSesion }) {
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [copiado, setCopiado] = useState(false)
+  const [miembroQuitando, setMiembroQuitando] = useState(null)
+  const [errorMiembros, setErrorMiembros] = useState('')
 
   useEffect(() => {
     let activa = true
@@ -80,6 +85,50 @@ function Mural({ usuario, alExpirarSesion }) {
   }, [id, alExpirarSesion])
 
   const miembros = muro?.members || []
+  const ownerId = idDe(muro?.owner)
+  const esDueno =
+    ownerId != null &&
+    usuario?.id != null &&
+    String(ownerId) === String(usuario.id)
+
+  async function quitarMiembro(miembro) {
+    const userId = idDe(miembro)
+    if (
+      !esDueno ||
+      userId == null ||
+      String(userId) === String(ownerId)
+    ) {
+      return
+    }
+    if (miembroQuitando) return
+    if (
+      !window.confirm(
+        `¿Quitar a ${nombreDe(miembro) || 'este miembro'} del muro? Su contenido se conservará.`,
+      )
+    ) {
+      return
+    }
+
+    setMiembroQuitando(String(userId))
+    setErrorMiembros('')
+    try {
+      await quitarMiembroMuro(muro.id, userId)
+      setMuro((actual) => ({
+        ...actual,
+        members: actual.members.filter(
+          (actualMiembro) => String(idDe(actualMiembro)) !== String(userId),
+        ),
+      }))
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErrorMiembros(e.message)
+    } finally {
+      setMiembroQuitando(null)
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -338,6 +387,47 @@ function Mural({ usuario, alExpirarSesion }) {
                           .join(', ')}
                       </span>
                     </div>
+                    {esDueno && (
+                      <ul className="mt-3 space-y-1.5" aria-label="Administrar miembros">
+                        {miembros
+                          .filter(
+                            (miembro) =>
+                              idDe(miembro) != null &&
+                              String(idDe(miembro)) !==
+                                String(idDe(muro.owner)),
+                          )
+                          .map((miembro) => {
+                            const miembroId = String(idDe(miembro))
+                            const nombre = nombreDe(miembro) || 'Miembro'
+                            return (
+                              <li
+                                key={miembroId}
+                                className="flex items-center justify-between gap-3 rounded-xl bg-neutral-50 px-3 py-2"
+                              >
+                                <span className="min-w-0 truncate text-xs text-neutral-600">
+                                  {nombre}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => quitarMiembro(miembro)}
+                                  disabled={miembroQuitando !== null}
+                                  className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-wait disabled:opacity-60"
+                                  aria-label={`Quitar a ${nombre} del muro`}
+                                >
+                                  {miembroQuitando === miembroId
+                                    ? 'Quitando…'
+                                    : 'Quitar'}
+                                </button>
+                              </li>
+                            )
+                          })}
+                      </ul>
+                    )}
+                    {errorMiembros && (
+                      <p role="alert" className="mt-2 text-xs text-red-600">
+                        No se pudo quitar al miembro: {errorMiembros}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

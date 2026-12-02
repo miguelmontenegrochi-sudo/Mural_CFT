@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePostStream } from '../hooks/usePostStream'
-import { crearComentario, obtenerComentarios } from '../services/comentario'
+import {
+  crearComentario,
+  eliminarComentario as borrarComentario,
+  obtenerComentarios,
+} from '../services/comentario'
 import { obtenerPostsMuro } from '../services/mural'
 import {
   crearPublicacion,
+  eliminarPublicacion as borrarPublicacion,
   obtenerMisPublicaciones,
   obtenerPublicaciones,
 } from '../services/publicacion'
+import {
+  contieneLenguajeInapropiado,
+  textoModerado,
+} from '../services/moderacion'
+import { reportarContenido } from '../services/reporte'
 import {
   crearReaccion,
   crearReaccionComentario,
@@ -24,6 +34,66 @@ const TIPOS_REACCION = [
   { tipo: 'sad', emoji: '😢', nombre: 'Me entristece' },
   { tipo: 'angry', emoji: '😡', nombre: 'Me enoja' },
 ]
+
+const VENTANA_ELIMINACION_MS = 5 * 60 * 1000
+
+function claveReporte(tipo, id) {
+  return `${tipo}:${id}`
+}
+
+function AccionReporte({
+  usuario,
+  tipo,
+  id,
+  etiqueta,
+  reportesEnviando,
+  reportesEnviados,
+  erroresReporte,
+  alReportar,
+}) {
+  if (!usuario || !id) return null
+
+  const clave = claveReporte(tipo, id)
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => alReportar(tipo, id, etiqueta)}
+        disabled={reportesEnviando[clave] || reportesEnviados[clave]}
+        className="rounded-full px-2 py-1 text-xs font-medium text-neutral-500 transition-colors hover:bg-amber-50 hover:text-amber-800 disabled:cursor-wait disabled:opacity-60"
+      >
+        {reportesEnviando[clave]
+          ? 'Enviando reporte…'
+          : reportesEnviados[clave]
+            ? 'Reportado'
+            : 'Reportar'}
+      </button>
+      {erroresReporte[clave] && (
+        <span role="alert" className="text-xs text-red-600">
+          {erroresReporte[clave]}
+        </span>
+      )}
+    </span>
+  )
+}
+
+function limiteEliminacion(publicacion, usuarioId) {
+  const autorId = publicacion.author?.id
+  if (
+    autorId == null ||
+    usuarioId == null ||
+    String(autorId) !== String(usuarioId)
+  ) {
+    return null
+  }
+
+  const creadoEn = Date.parse(publicacion.createdAt)
+  const ahora = Date.now()
+  if (!Number.isFinite(creadoEn) || creadoEn > ahora) return null
+
+  const limite = creadoEn + VENTANA_ELIMINACION_MS
+  return limite > ahora ? limite : null
+}
 
 // muestra la fecha como en Facebook: "hace 5 minutos", "hace 2 horas"...
 // y a partir de un día, la fecha con hora de publicación
@@ -139,8 +209,16 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
   const [contenido, setContenido] = useState('')
   const [publicando, setPublicando] = useState(false)
   const [errorCreacion, setErrorCreacion] = useState('')
+  const [eliminandoPublicaciones, setEliminandoPublicaciones] = useState({})
+  const [erroresEliminacion, setErroresEliminacion] = useState({})
   const [contenidosComentario, setContenidosComentario] = useState({})
   const [comentariosEnviando, setComentariosEnviando] = useState({})
+  const [comentariosEliminando, setComentariosEliminando] = useState({})
+  const [erroresEliminacionComentario, setErroresEliminacionComentario] =
+    useState({})
+  const [reportesEnviando, setReportesEnviando] = useState({})
+  const [reportesEnviados, setReportesEnviados] = useState({})
+  const [erroresReporte, setErroresReporte] = useState({})
   const [erroresComentario, setErroresComentario] = useState({})
   const [mensajesComentario, setMensajesComentario] = useState({})
   const [erroresCargaComentarios, setErroresCargaComentarios] = useState({})
@@ -158,9 +236,10 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
   const [cargandoMas, setCargandoMas] = useState(false)
   const [errorCargarMas, setErrorCargarMas] = useState('')
   const sentinelRef = useRef(null)
+  const comentariosEliminadosRef = useRef(new Set())
   // tick que fuerza re-render cada 60s para mantener al día
   // los textos "hace X minutos/horas" de posts y comentarios
-  const [, setTick] = useState(0)
+  const [tick, setTick] = useState(0)
 
   // canal de tiempo real: cada evento actualiza el feed sin polling.
   // el canal depende del contexto: global (incluye "mis publicaciones",
@@ -220,6 +299,31 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
     return () => clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    const siguienteLimite = publicaciones.reduce(
+      (proximo, publicacion) =>
+        [publicacion, ...(publicacion.comments || [])].reduce(
+          (limiteProximo, recurso) => {
+            const limite = limiteEliminacion(recurso, usuario?.id)
+            return limite !== null &&
+              (limiteProximo === null || limite < limiteProximo)
+              ? limite
+              : limiteProximo
+          },
+          proximo,
+        ),
+      null,
+    )
+
+    if (siguienteLimite === null) return
+
+    const timer = setTimeout(
+      () => setTick((actual) => actual + 1),
+      Math.max(0, siguienteLimite - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [publicaciones, tick, usuario?.id])
+
   // scroll infinito: cuando el div sentinel entra en pantalla, pedir la
   // siguiente página de posts (como hace Facebook al llegar al fondo)
   useEffect(() => {
@@ -240,6 +344,23 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
     setErrorCargarMas('')
     setNextCursor(null)
     setIntento((actual) => actual + 1)
+  }
+
+  function aplicarEliminacionComentario(postId, comentarioId) {
+    if (comentariosEliminadosRef.current.has(comentarioId)) return
+    comentariosEliminadosRef.current.add(comentarioId)
+
+    setPublicaciones((actuales) =>
+      actuales.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              commentsCount: Math.max(0, (p.commentsCount ?? 0) - 1),
+              comments: p.comments?.filter((c) => c.id !== comentarioId),
+            }
+          : p,
+      ),
+    )
   }
 
   // aplica al estado local los eventos que llegan por el socket.
@@ -306,17 +427,7 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
         )
         break
       case 'comment:deleted':
-        setPublicaciones((actuales) =>
-          actuales.map((p) =>
-            p.id === msg.postId
-              ? {
-                  ...p,
-                  commentsCount: Math.max(0, (p.commentsCount ?? 0) - 1),
-                  comments: p.comments?.filter((c) => c.id !== msg.commentId),
-                }
-              : p,
-          ),
-        )
+        aplicarEliminacionComentario(msg.postId, msg.commentId)
         break
       case 'comment-reaction:changed':
         // el backend envía el conteo final agregado, no un evento por
@@ -387,6 +498,10 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
         ),
       )
     } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
       // cursor inválido → recargar los comentarios desde el principio
       if (e.status === 400 || e.status === 404) {
         try {
@@ -653,6 +768,114 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
     }
   }
 
+  async function eliminarPost(publicacion) {
+    const postId = publicacion.id
+    if (eliminandoPublicaciones[postId]) return
+    if (limiteEliminacion(publicacion, usuario?.id) === null) return
+    if (
+      !window.confirm(
+        '¿Eliminar esta publicación? También se eliminarán sus comentarios y reacciones.',
+      )
+    ) {
+      return
+    }
+    if (limiteEliminacion(publicacion, usuario?.id) === null) return
+
+    setEliminandoPublicaciones((actuales) => ({ ...actuales, [postId]: true }))
+    setErroresEliminacion((actuales) => ({ ...actuales, [postId]: '' }))
+
+    try {
+      await borrarPublicacion(postId)
+      setPublicaciones((actuales) => actuales.filter((p) => p.id !== postId))
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErroresEliminacion((actuales) => ({
+        ...actuales,
+        [postId]: e.message,
+      }))
+    } finally {
+      setEliminandoPublicaciones((actuales) => ({
+        ...actuales,
+        [postId]: false,
+      }))
+    }
+  }
+
+  async function eliminarComentario(postId, comentario) {
+    const comentarioId = comentario.id
+    if (comentariosEliminando[comentarioId]) return
+    if (limiteEliminacion(comentario, usuario?.id) === null) return
+    if (
+      !window.confirm(
+        '¿Eliminar este comentario? También se eliminarán sus reacciones.',
+      )
+    ) {
+      return
+    }
+    if (limiteEliminacion(comentario, usuario?.id) === null) return
+
+    setComentariosEliminando((actuales) => ({
+      ...actuales,
+      [comentarioId]: true,
+    }))
+    setErroresEliminacionComentario((actuales) => ({
+      ...actuales,
+      [comentarioId]: '',
+    }))
+
+    try {
+      await borrarComentario(comentarioId)
+      aplicarEliminacionComentario(postId, comentarioId)
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErroresEliminacionComentario((actuales) => ({
+        ...actuales,
+        [comentarioId]: e.message,
+      }))
+    } finally {
+      setComentariosEliminando((actuales) => ({
+        ...actuales,
+        [comentarioId]: false,
+      }))
+    }
+  }
+
+  async function reportar(tipo, id, etiqueta) {
+    const clave = claveReporte(tipo, id)
+    if (
+      !usuario ||
+      reportesEnviando[clave] ||
+      reportesEnviados[clave] ||
+      !window.confirm(`¿Reportar ${etiqueta} por lenguaje inapropiado?`)
+    ) {
+      return
+    }
+
+    setReportesEnviando((actuales) => ({ ...actuales, [clave]: true }))
+    setErroresReporte((actuales) => ({ ...actuales, [clave]: '' }))
+    try {
+      await reportarContenido(tipo, id)
+      setReportesEnviados((actuales) => ({ ...actuales, [clave]: true }))
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErroresReporte((actuales) => ({
+        ...actuales,
+        [clave]: e.message,
+      }))
+    } finally {
+      setReportesEnviando((actuales) => ({ ...actuales, [clave]: false }))
+    }
+  }
+
   async function enviarComentario(e, postId) {
     e.preventDefault()
     if (comentariosEnviando[postId]) return
@@ -822,26 +1045,91 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
       {!cargando && !error && publicaciones.length > 0 && (
         <section className="space-y-4" aria-label="Todas las publicaciones">
           {publicaciones.map((publicacion) => {
-            const autor = publicacion.author?.name || 'Usuario'
+            const autorOriginal = publicacion.author?.name || 'Usuario'
+            const autor = textoModerado(autorOriginal)
             const comentarios = publicacion.comments || []
             // cuántos comentarios se ven ahora y cuántos hay en total
             const visiblesComentarios = comentariosVisibles[publicacion.id] ?? 3
             const totalComentarios =
               publicacion.commentsCount ?? comentarios.length
+            const sePuedeEliminar =
+              limiteEliminacion(publicacion, usuario?.id) !== null
+            const publicacionCensurada =
+              contieneLenguajeInapropiado(publicacion.title) ||
+              contieneLenguajeInapropiado(publicacion.content)
+            const autorId = publicacion.author?.id
+            const sePuedeReportarAutor =
+              usuario?.id != null &&
+              autorId != null &&
+              String(usuario.id) !== String(autorId)
 
             return (
               <article
                 key={publicacion.id}
                 className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md sm:p-6"
               >
+                {publicacionCensurada ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+                    <span>Publicación censurada por lenguaje inapropiado.</span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {sePuedeEliminar && (
+                        <button
+                          type="button"
+                          onClick={() => eliminarPost(publicacion)}
+                          disabled={eliminandoPublicaciones[publicacion.id]}
+                          className="rounded-full px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-60"
+                        >
+                          {eliminandoPublicaciones[publicacion.id]
+                            ? 'Eliminando…'
+                            : 'Eliminar'}
+                        </button>
+                      )}
+                      <AccionReporte
+                        usuario={usuario}
+                        tipo="post"
+                        id={publicacion.id}
+                        etiqueta="la publicación"
+                        reportesEnviando={reportesEnviando}
+                        reportesEnviados={reportesEnviados}
+                        erroresReporte={erroresReporte}
+                        alReportar={reportar}
+                      />
+                      {sePuedeReportarAutor && (
+                        <AccionReporte
+                          usuario={usuario}
+                          tipo="user"
+                          id={autorId}
+                          etiqueta="al usuario"
+                          reportesEnviando={reportesEnviando}
+                          reportesEnviados={reportesEnviados}
+                          erroresReporte={erroresReporte}
+                          alReportar={reportar}
+                        />
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <>
                 <div className="flex items-center gap-3">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-base font-semibold text-white">
                     {inicialAutor(autor)}
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-cft-carbon">
                       {autor}
                     </p>
+                    {sePuedeReportarAutor && (
+                      <AccionReporte
+                        usuario={usuario}
+                        tipo="user"
+                        id={autorId}
+                        etiqueta="al usuario"
+                        reportesEnviando={reportesEnviando}
+                        reportesEnviados={reportesEnviados}
+                        erroresReporte={erroresReporte}
+                        alReportar={reportar}
+                      />
+                    )}
                     <time
                       className="text-xs text-neutral-500"
                       dateTime={publicacion.createdAt || undefined}
@@ -849,16 +1137,60 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                       {fechaPublicacion(publicacion.createdAt)}
                     </time>
                   </div>
+                  {sePuedeEliminar && (
+                    <button
+                      type="button"
+                      onClick={() => eliminarPost(publicacion)}
+                      disabled={eliminandoPublicaciones[publicacion.id]}
+                      aria-label={`Eliminar publicación: ${publicacion.title}`}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold text-neutral-500 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={1.8}
+                        stroke="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M6 7.5h12m-10.5 0 .75 12h7.5l.75-12M9.75 7.5V5.25A.75.75 0 0 1 10.5 4.5h3a.75.75 0 0 1 .75.75V7.5m-4.5 3v6m4.5-6v6"
+                        />
+                      </svg>
+                      {eliminandoPublicaciones[publicacion.id]
+                        ? 'Eliminando…'
+                        : 'Eliminar'}
+                    </button>
+                  )}
+                  {usuario && (
+                    <AccionReporte
+                      usuario={usuario}
+                      tipo="post"
+                      id={publicacion.id}
+                      etiqueta="la publicación"
+                      reportesEnviando={reportesEnviando}
+                      reportesEnviados={reportesEnviados}
+                      erroresReporte={erroresReporte}
+                      alReportar={reportar}
+                    />
+                  )}
                   {/* en "mis publicaciones" todo viene del mural global
                       (wall siempre null): no hace falta badge de origen */}
                 </div>
+                {erroresEliminacion[publicacion.id] && (
+                  <p role="alert" className="mt-2 text-sm text-red-600">
+                    {erroresEliminacion[publicacion.id]}
+                  </p>
+                )}
 
                 <div className="mt-5">
                   <h2 className="text-lg font-semibold leading-snug text-cft-carbon">
-                    {publicacion.title}
+                    {textoModerado(publicacion.title, 'Título censurado')}
                   </h2>
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-neutral-600">
-                    {publicacion.content}
+                    {textoModerado(publicacion.content, 'Contenido censurado')}
                   </p>
                 </div>
 
@@ -987,14 +1319,83 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                   ) : (
                     <ul className="space-y-3">
                       {comentarios.slice(0, visiblesComentarios).map((comentario) => {
-                        const nombreComentario =
+                        const nombreComentarioOriginal =
                           comentario.author?.name || 'Anónimo'
+                        const nombreComentario = textoModerado(
+                          nombreComentarioOriginal,
+                        )
+                        const sePuedeEliminarComentario =
+                          limiteEliminacion(comentario, usuario?.id) !== null
+                        const comentarioCensurado =
+                          contieneLenguajeInapropiado(comentario.content)
+                        const autorComentarioId = comentario.author?.id
+                        const puedeReportarAutorComentario =
+                          usuario?.id != null &&
+                          autorComentarioId != null &&
+                          String(usuario.id) !== String(autorComentarioId)
 
                         return (
                           <li
                             key={comentario.id}
                             className="flex items-start gap-2.5"
                           >
+                            {comentarioCensurado ? (
+                              <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                                <span>
+                                  Comentario censurado por lenguaje inapropiado.
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <AccionReporte
+                                    usuario={
+                                      autorComentarioId != null &&
+                                      String(usuario?.id) ===
+                                        String(autorComentarioId)
+                                        ? null
+                                        : usuario
+                                    }
+                                    tipo="comment"
+                                    id={comentario.id}
+                                    etiqueta="el comentario"
+                                    reportesEnviando={reportesEnviando}
+                                    reportesEnviados={reportesEnviados}
+                                    erroresReporte={erroresReporte}
+                                    alReportar={reportar}
+                                  />
+                                  {puedeReportarAutorComentario && (
+                                    <AccionReporte
+                                      usuario={usuario}
+                                      tipo="user"
+                                      id={autorComentarioId}
+                                      etiqueta="al usuario"
+                                      reportesEnviando={reportesEnviando}
+                                      reportesEnviados={reportesEnviados}
+                                      erroresReporte={erroresReporte}
+                                      alReportar={reportar}
+                                    />
+                                  )}
+                                  {sePuedeEliminarComentario && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        eliminarComentario(
+                                          publicacion.id,
+                                          comentario,
+                                        )
+                                      }
+                                      disabled={
+                                        comentariosEliminando[comentario.id]
+                                      }
+                                      className="rounded-full px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"
+                                    >
+                                      {comentariosEliminando[comentario.id]
+                                        ? 'Eliminando…'
+                                        : 'Eliminar'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <>
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cft-durazno/30 text-xs font-semibold text-cft-naranja">
                               {inicialAutor(nombreComentario)}
                             </div>
@@ -1004,7 +1405,10 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                                   {nombreComentario}
                                 </p>
                                 <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5 text-neutral-700">
-                                  {comentario.content}
+                                  {textoModerado(
+                                    comentario.content,
+                                    'Comentario censurado',
+                                  )}
                                 </p>
                               </div>
                               {/* reacciones del comentario: mismos emojis
@@ -1017,6 +1421,54 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                                 >
                                   {fechaPublicacion(comentario.createdAt)}
                                 </time>
+                                {sePuedeEliminarComentario && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      eliminarComentario(
+                                        publicacion.id,
+                                        comentario,
+                                      )
+                                    }
+                                    disabled={
+                                      comentariosEliminando[comentario.id]
+                                    }
+                                    aria-label={`Eliminar comentario de ${nombreComentario}`}
+                                    className="rounded px-1 py-0.5 text-xs font-medium text-neutral-500 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-wait disabled:opacity-60"
+                                  >
+                                    {comentariosEliminando[comentario.id]
+                                      ? 'Eliminando…'
+                                      : 'Eliminar'}
+                                  </button>
+                                )}
+                                <AccionReporte
+                                  usuario={
+                                    autorComentarioId != null &&
+                                    String(usuario?.id) ===
+                                      String(autorComentarioId)
+                                      ? null
+                                      : usuario
+                                  }
+                                  tipo="comment"
+                                  id={comentario.id}
+                                  etiqueta="el comentario"
+                                  reportesEnviando={reportesEnviando}
+                                  reportesEnviados={reportesEnviados}
+                                  erroresReporte={erroresReporte}
+                                  alReportar={reportar}
+                                />
+                                {puedeReportarAutorComentario && (
+                                  <AccionReporte
+                                    usuario={usuario}
+                                    tipo="user"
+                                    id={autorComentarioId}
+                                    etiqueta="al usuario"
+                                    reportesEnviando={reportesEnviando}
+                                    reportesEnviados={reportesEnviados}
+                                    erroresReporte={erroresReporte}
+                                    alReportar={reportar}
+                                  />
+                                )}
                                 <div
                                   className="flex flex-wrap items-center"
                                   role="group"
@@ -1071,7 +1523,17 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                                   {erroresReaccionComentario[comentario.id]}
                                 </p>
                               )}
+                              {erroresEliminacionComentario[comentario.id] && (
+                                <p
+                                  role="alert"
+                                  className="mt-1 px-2 text-xs text-red-600"
+                                >
+                                  {erroresEliminacionComentario[comentario.id]}
+                                </p>
+                              )}
                             </div>
+                              </>
+                            )}
                           </li>
                         )
                       })}
@@ -1100,6 +1562,8 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                     </p>
                   )}
                 </section>
+                  </>
+                )}
               </article>
             )
           })}

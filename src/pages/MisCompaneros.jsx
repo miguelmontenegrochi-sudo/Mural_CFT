@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { textoModerado } from '../services/moderacion'
+import { reportarContenido } from '../services/reporte'
 import { obtenerUsuarios } from '../services/usuario'
 
 const AVATAR_GRADIENTS = [
@@ -10,12 +12,6 @@ const AVATAR_GRADIENTS = [
   'from-cft-naranja to-cft-carbon',
 ]
 
-function iniciales(usuario) {
-  const n = usuario.name?.[0] ?? ''
-  const a = usuario.lastName?.[0] ?? ''
-  return (n + a).toUpperCase() || '?'
-}
-
 function fechaRegistro(createdAt) {
   if (!createdAt) return 'Fecha desconocida'
   return new Intl.DateTimeFormat('es-CL', {
@@ -25,8 +21,46 @@ function fechaRegistro(createdAt) {
   }).format(new Date(createdAt))
 }
 
-function TarjetaCompanero({ usuario, indice }) {
+function TarjetaCompanero({
+  usuario,
+  indice,
+  usuarioActual,
+  alExpirarSesion,
+}) {
   const gradiente = AVATAR_GRADIENTS[indice % AVATAR_GRADIENTS.length]
+  const [reportando, setReportando] = useState(false)
+  const [reportado, setReportado] = useState(false)
+  const [errorReporte, setErrorReporte] = useState('')
+  const nombre = textoModerado(`${usuario.name} ${usuario.lastName || ''}`.trim())
+  const puedeReportar =
+    usuarioActual?.id != null &&
+    String(usuarioActual.id) !== String(usuario.id)
+
+  async function reportar() {
+    if (
+      !puedeReportar ||
+      reportando ||
+      reportado ||
+      !window.confirm('¿Reportar a este usuario por lenguaje inapropiado?')
+    ) {
+      return
+    }
+
+    setReportando(true)
+    setErrorReporte('')
+    try {
+      await reportarContenido('user', usuario.id)
+      setReportado(true)
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+      } else {
+        setErrorReporte(e.message)
+      }
+    } finally {
+      setReportando(false)
+    }
+  }
 
   return (
     <article className="flex flex-col items-center rounded-2xl border border-neutral-200 bg-white p-6 text-center shadow-sm transition-shadow hover:shadow-md">
@@ -34,11 +68,14 @@ function TarjetaCompanero({ usuario, indice }) {
         <div
           className={`flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br ${gradiente} text-2xl font-bold text-white ring-4 ring-white`}
         >
-          {iniciales(usuario)}
+          {nombre === 'Usuario censurado'
+            ? 'C'
+            : `${usuario.name?.[0] ?? ''}${usuario.lastName?.[0] ?? ''}`.toUpperCase() ||
+              '?'}
         </div>
       </div>
       <h2 className="mt-4 text-base font-semibold text-cft-carbon">
-        {usuario.name} {usuario.lastName}
+        {nombre}
       </h2>
       <p className="mt-1 w-full truncate text-sm text-neutral-500">{usuario.email}</p>
       <span className="mt-3 rounded-full bg-neutral-100 px-3 py-1 font-mono text-xs text-neutral-600">
@@ -47,11 +84,32 @@ function TarjetaCompanero({ usuario, indice }) {
       <p className="mt-4 border-t border-neutral-100 pt-3 text-xs text-neutral-400">
         Se unió el {fechaRegistro(usuario.createdAt)}
       </p>
+      {puedeReportar && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={reportar}
+            disabled={reportando || reportado}
+            className="rounded-full px-3 py-1.5 text-xs font-semibold text-neutral-500 transition-colors hover:bg-amber-50 hover:text-amber-800 disabled:cursor-wait disabled:opacity-60"
+          >
+            {reportando
+              ? 'Enviando reporte…'
+              : reportado
+                ? 'Reportado'
+                : 'Reportar usuario'}
+          </button>
+          {errorReporte && (
+            <p role="alert" className="mt-1 text-xs text-red-600">
+              {errorReporte}
+            </p>
+          )}
+        </div>
+      )}
     </article>
   )
 }
 
-function MisCompaneros() {
+function MisCompaneros({ usuario, alExpirarSesion }) {
   const [usuarios, setUsuarios] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
@@ -152,7 +210,13 @@ function MisCompaneros() {
       {!cargando && !error && filtrados.length > 0 && (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {filtrados.map((u, i) => (
-            <TarjetaCompanero key={u.id} usuario={u} indice={i} />
+            <TarjetaCompanero
+              key={u.id}
+              usuario={u}
+              indice={i}
+              usuarioActual={usuario}
+              alExpirarSesion={alExpirarSesion}
+            />
           ))}
         </div>
       )}

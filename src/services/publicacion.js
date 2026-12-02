@@ -71,3 +71,28 @@ export async function crearPublicacion(publicacion) {
 
   return datos.post
 }
+
+// DELETE /posts/:id → elimina un post y sus comentarios y reacciones
+export async function eliminarPublicacion(postId) {
+  const token = localStorage.getItem('token')
+
+  if (!token) {
+    throw new Error('Debes iniciar sesión para eliminar una publicación')
+  }
+
+  const respuesta = await fetch(`${API_URL}/posts/${postId}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  if (!respuesta.ok) {
+    const datos = await respuesta.json().catch(() => ({}))
+    const error = new Error(
+      datos.error || 'No se pudo eliminar la publicación',
+    )
+    error.status = respuesta.status
+    throw error
+  }
+}

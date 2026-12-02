@@ -66,10 +66,95 @@ API lista en https://backend-react-fcsl.onrender.com/api-backend
 | DELETE | `/comment-reactions/:id` | No | Quitar una reacción de un comentario |
 | GET | `/users` | No | Listar usuarios |
 | GET | `/users/:id` | No | Usuario con sus posts |
+| POST | `/walls/:id/leave` | Sí | Salir de un muro al que te uniste |
+| DELETE | `/walls/:id/members/:userId` | Sí | Quitar un miembro de un muro (solo el dueño) |
+| POST | `/reports` | Sí | Reportar un usuario, publicación o comentario |
 
 > **Reacciones y comentarios no piden token** (por ahora). Si quien
 > reacciona/comenta inició sesión, tu frontend envía `"userId": <id del usuario>`
 > en el body. Si no envías `userId`, el registro queda como **anónimo**.
+
+## Salir de un muro
+
+### POST `/walls/:id/leave`
+
+El usuario autenticado abandona un muro al que se había unido. Se quita al
+usuario de `members`; sus publicaciones y comentarios dentro del muro se
+conservan. **Requiere token.**
+
+**Errores posibles:**
+
+| Código | Caso | Respuesta |
+| --- | --- | --- |
+| 400 | El usuario es el dueño del muro | `{"error": "El dueño no puede abandonar su propio muro"}` |
+| 401 | Falta el token o expiró | |
+| 404 | El usuario no es miembro del muro | `{"error": "No eres miembro de este muro"}` |
+
+## Quitar a un miembro de un muro
+
+### DELETE `/walls/:id/members/:userId`
+
+El dueño del muro quita a un miembro. El usuario se elimina de `members`, pero
+sus publicaciones y comentarios dentro del muro se conservan. **Requiere
+token.**
+
+**Errores posibles:**
+
+| Código | Caso | Respuesta |
+| --- | --- | --- |
+| 400 | El dueño intenta quitarse a sí mismo | `{"error": "El dueño no puede quitarse a sí mismo"}` |
+| 401 | Falta el token o expiró | |
+| 403 | Quien hace la solicitud no es el dueño | `{"error": "Solo el dueño puede quitar miembros"}` |
+| 404 | El usuario no es miembro del muro | `{"error": "Ese usuario no es miembro del muro"}` |
+
+## Reportes de contenido y usuarios
+
+### POST `/reports`
+
+Contrato propuesto para registrar un reporte. Requiere autenticación; el
+servidor obtiene al reportante desde el token y valida que el recurso exista.
+No se envía el texto denunciado, solo su tipo e identificador.
+
+**Headers:** `Authorization: Bearer <token>`
+
+**Body:**
+
+```json
+{
+  "targetType": "comment",
+  "targetId": "507f191e810c19729de860ea",
+  "reason": "inappropriate_language"
+}
+```
+
+`targetType` acepta `user`, `post` o `comment`. `targetId` es el ID del
+recurso reportado y `reason` debe ser `inappropriate_language`.
+
+**Respuesta propuesta `201 Created`:**
+
+```json
+{
+  "report": {
+    "id": "507f191e810c19729de860eb",
+    "targetType": "comment",
+    "targetId": "507f191e810c19729de860ea",
+    "reason": "inappropriate_language",
+    "status": "pending",
+    "createdAt": "2026-12-01T13:00:00.000Z"
+  }
+}
+```
+
+**Errores propuestos:** 400 por tipo o motivo inválido, 401 sin token, 404 si
+el recurso reportado no existe.
+
+La interfaz filtra localmente lenguaje inapropiado de estilo chileno en
+nombres, títulos, publicaciones y comentarios. Oculta el post/comentario
+marcado con un aviso de censura y reemplaza los nombres marcados por
+“Usuario censurado”. El vocabulario está en el cliente y es una lista base:
+el backend debe aplicar moderación propia para que la regla no dependa de cada
+navegador; la detección local puede tener falsos positivos o no cubrir todas
+las variantes.
 
 ---
 
@@ -324,11 +409,15 @@ Se pueden enviar uno o ambos campos (`title`, `content`).
 
 ### DELETE `/posts/:id`
 
-Elimina un post. **Requiere token y solo el autor puede eliminarlo.**
+Elimina un post. **Requiere token y solo el autor puede eliminarlo durante
+los primeros 5 minutos desde su creación.** Una vez vencida esa ventana, el
+servidor debe rechazar la solicitud. Al eliminar el post también se eliminan
+sus comentarios y las reacciones del post y de esos comentarios.
 
 **Respuesta:** `204 No Content` (sin body).
 
-**Errores posibles:** 401, 403, 404 (igual que PUT).
+**Errores posibles:** 401 sin token, 403 si no es el autor o venció la ventana,
+404 si el post no existe.
 
 ---
 
@@ -536,16 +625,15 @@ Crea un comentario. **No requiere token.**
 
 ### DELETE `/comments/:id`
 
-Elimina un comentario por su `id`. **No requiere token.**
+Elimina un comentario por su `id`. **Requiere token y solo el autor puede
+eliminarlo durante los primeros 5 minutos desde su creación.** Una vez vencida
+esa ventana, el servidor debe rechazar la solicitud. Al eliminar el comentario
+también se eliminan sus reacciones.
 
 **Respuesta:** `204 No Content` (sin body).
 
-**Errores posibles:** 400 si el ID no es válido, 404 si no existe.
-
-> Al igual que las reacciones, por ahora cualquiera puede eliminar
-> comentarios. Se restringirá al agregar autenticación con token.
->
-> Al borrar un comentario también se eliminan **sus reacciones**.
+**Errores posibles:** 401 sin token, 403 si no es el autor o venció la ventana,
+404 si el comentario no existe.
 
 ---
 
