@@ -927,28 +927,62 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-7 pb-8">
       {/* el encabezado propio solo aparece en el mural global; dentro de un
           muro o de "mis publicaciones" la página contenedora pone el suyo */}
       {!muro && !misPublicaciones && (
-        <header className="flex flex-col gap-3 border-b border-neutral-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-sm font-semibold tracking-wide text-cft-naranja uppercase">
-              Comunidad de la clase
-            </p>
-            <h1 className="mt-1 text-3xl font-bold tracking-tight text-cft-carbon">
-              Mural CFT
-            </h1>
-            <p className="mt-1 text-sm text-neutral-500">
-              Ideas, preguntas y recursos compartidos por tus compañeros.
-            </p>
+        <header className="relative isolate overflow-hidden rounded-[2rem] border border-cft-durazno/50 bg-gradient-to-br from-[#fff5ef] via-[#ffe8dc] to-[#ffd9c6] px-5 py-7 text-cft-carbon shadow-xl shadow-orange-900/5 sm:px-8 sm:py-9">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -right-20 h-72 w-72 rounded-full bg-cft-coral/25 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-36 left-[30%] h-64 w-64 rounded-full bg-white/70 blur-3xl"
+          />
+          <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="max-w-xl">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/65 px-3 py-1.5 text-[11px] font-semibold tracking-[0.16em] text-cft-naranja uppercase shadow-sm backdrop-blur-sm">
+                <span className="h-1.5 w-1.5 rounded-full bg-cft-coral shadow-[0_0_10px_rgba(235,105,53,0.35)]" />
+                Comunidad CFT
+              </span>
+              <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
+                Mural CFT<span className="text-cft-naranja">.</span>
+              </h1>
+              <p className="mt-2 max-w-lg text-sm leading-6 text-neutral-600 sm:text-base">
+                Ideas, preguntas y recursos compartidos por tus compañeros.
+              </p>
+            </div>
+
+            <div className="flex w-fit items-center gap-3 rounded-2xl border border-white/90 bg-white/75 px-4 py-3.5 shadow-lg shadow-orange-900/5 backdrop-blur-md">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cft-durazno/35 text-cft-naranja">
+                <svg
+                  className="h-6 w-6"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.7}
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M7.5 8.25h9m-9 3.75h5.25M4.5 19.5l1.125-3.375A8.25 8.25 0 1 1 12 20.25c-1.566 0-3.03-.436-4.275-1.194L4.5 19.5Z"
+                  />
+                </svg>
+              </div>
+              <div>
+                <p className="text-2xl leading-none font-bold">
+                  {cargando ? '—' : error ? '—' : publicaciones.length}
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  {publicaciones.length === 1
+                    ? 'publicación compartida'
+                    : 'publicaciones compartidas'}
+                </p>
+              </div>
+            </div>
           </div>
-          {!cargando && !error && (
-            <span className="inline-flex w-fit items-center self-start rounded-full bg-cft-durazno/20 px-3 py-1 text-sm font-medium text-cft-naranja sm:self-end">
-              {publicaciones.length}{' '}
-              {publicaciones.length === 1 ? 'publicación' : 'publicaciones'}
-            </span>
-          )}
         </header>
       )}
 
@@ -958,7 +992,7 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
       <button
         type="button"
         onClick={abrirModal}
-        className="flex w-full items-center gap-3 rounded-2xl border border-neutral-200 bg-white p-4 text-left shadow-sm"
+        className="flex w-full items-center gap-3 rounded-3xl border border-neutral-200/80 bg-white p-4 text-left shadow-[0_8px_30px_rgba(56,56,56,0.06)] transition-all hover:border-cft-durazno"
       >
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-sm font-bold text-white">
           {inicialAutor(usuario?.name)}
@@ -975,7 +1009,7 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
           {[1, 2, 3].map((item) => (
             <div
               key={item}
-              className="animate-pulse rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm"
+              className="animate-pulse rounded-3xl border border-neutral-200/80 bg-white p-6 shadow-[0_8px_30px_rgba(56,56,56,0.06)]"
             >
               <div className="flex items-center gap-3">
                 <div className="h-11 w-11 rounded-full bg-neutral-200" />
@@ -1012,7 +1046,7 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
       )}
 
       {!cargando && !error && publicaciones.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-12 text-center">
+        <div className="rounded-3xl border border-dashed border-neutral-300 bg-white px-6 py-12 text-center shadow-sm">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cft-durazno/20 text-cft-naranja">
             <svg
               className="h-6 w-6"
@@ -1066,7 +1100,7 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
             return (
               <article
                 key={publicacion.id}
-                className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md sm:p-6"
+                className="rounded-3xl border border-neutral-200/80 bg-white p-5 shadow-[0_8px_30px_rgba(56,56,56,0.06)] transition-all hover:border-cft-durazno/70 hover:shadow-[0_14px_34px_rgba(56,56,56,0.10)] sm:p-6"
               >
                 {publicacionCensurada ? (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
